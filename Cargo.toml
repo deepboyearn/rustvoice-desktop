@@ -11,7 +11,7 @@ name = "s2t"
 path = "src/lib.rs"
 
 [[bin]]
-name = "s2t"
+name = "RustVoiceDesktop"
 path = "src/main.rs"
 
 [dependencies]

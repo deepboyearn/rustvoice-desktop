@@ -36,12 +36,12 @@ The repository contains source and setup files. Each checkout builds its EXE and
 
 ### 3. Start dictating
 
-Run `start.bat` or open `target\release\s2t.exe`. Select a text field, hold **Right Ctrl**, speak, and release. Open **RustVoice Desktop** in the Windows tray for Settings, History, Pause, or Quit. The EXE and local settings folder use the existing S2T names.
+Run `start.bat` or open `target\release\RustVoiceDesktop.exe`. Select a text field, hold **Right Ctrl**, speak, and release. Open **RustVoice Desktop** in the Windows tray for Settings, History, Pause, or Quit. Local settings are stored under the existing S2T folder.
 
 `start_debug.bat` shows recent diagnostic lines from `%APPDATA%\S2T\s2t.log`. To check recognition with the bundled test clip:
 
 ```powershell
-.\target\release\s2t.exe --wav assets\hindi_sample.wav --timing
+.\target\release\RustVoiceDesktop.exe --wav assets\hindi_sample.wav --timing
 ```
 
 ## How it works
@@ -161,7 +161,7 @@ Windows default if “System default” is selected). If the chosen microphone i
 not available, recording does not start and the overlay shows “Microphone not
 available — check Settings”; it never silently switches to another device. Every
 recording logs the device actually opened (`Recording device: "..."`).
-`.\target\release\s2t.exe --list-devices` prints the microphones the app sees and
+`.\target\release\RustVoiceDesktop.exe --list-devices` prints the microphones the app sees and
 the Windows default input.
 
 **Waveform:** the 11 bars are driven by the microphone level of the last ~60 ms
@@ -206,7 +206,7 @@ src/
   winutil.rs               single instance, startup registry, clipboard, SendInput, icons
   config.rs                settings + history JSON, hotkey tables
   log.rs                   %APPDATA%\S2T\s2t.log (no transcript text)
-target/release/s2t.exe     built binary (~7.4 MB); run from anywhere
+target/release/RustVoiceDesktop.exe     built binary (~7.4 MB); run from anywhere
 
 python/                    THE ONLY PYTHON PART (speech-to-text worker)
   worker.py                faster-whisper worker: stdin audio -> stdout JSON text
@@ -253,7 +253,7 @@ Hugging Face first if reconversion is ever needed.)
 ## CLI: transcribe a WAV file
 
 ```powershell
-.\target\release\s2t.exe --wav assets\hindi_sample.wav --timing
+.\target\release\RustVoiceDesktop.exe --wav assets\hindi_sample.wav --timing
 ```
 
 Expected (working GPU):

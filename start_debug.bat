@@ -3,7 +3,7 @@ setlocal
 rem S2T debug launcher - starts the app, then shows the tail of the local log.
 rem The app logs to %APPDATA%\S2T\s2t.log (never transcript text).
 cd /d "%~dp0"
-set "S2T_EXE=%~dp0target\release\s2t.exe"
+set "S2T_EXE=%~dp0target\release\RustVoiceDesktop.exe"
 if not exist "%S2T_EXE%" (
   echo Building S2T with the 25%% CPU budget...
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0cargo25.ps1" build --release

@@ -130,7 +130,7 @@ pub fn set_launch_at_startup(enabled: bool, command: &str) -> Result<(), String>
 }
 
 pub fn startup_command() -> String {
-    let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("s2t.exe"));
+    let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("RustVoiceDesktop.exe"));
     format!("\"{}\"", exe.display())
 }
 

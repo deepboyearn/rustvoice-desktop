@@ -49,7 +49,7 @@ pub fn plain_path(path: &Path) -> PathBuf {
 }
 
 /// App folder: the single self-contained folder (`rust/`) that holds the binary
-/// (`target\release\s2t.exe`), `models\`, `python\`, `.venv\`, `.cache\python\`,
+/// (`target\release\RustVoiceDesktop.exe`), `models\`, `python\`, `.venv\`, `.cache\python\`,
 /// `assets\`, sources, docs and the .bat launchers. It can be moved anywhere.
 pub fn project_root() -> PathBuf {
     let looks_like_root = |dir: &Path| {
@@ -58,7 +58,7 @@ pub fn project_root() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Ok(exe) = exe.canonicalize() {
             let exe = plain_path(&exe);
-            // <root>/target/release/s2t.exe -> three levels up.
+            // <root>/target/release/RustVoiceDesktop.exe -> three levels up.
             if let Some(root) = exe
                 .parent()
                 .and_then(|p| p.parent())
