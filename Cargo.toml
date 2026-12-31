@@ -1,0 +1,63 @@
+[package]
+name = "s2t"
+version = "0.1.0"
+edition = "2021"
+description = "S2T - local Hinglish voice dictation for Windows (pure Rust port)"
+license = "MIT"
+publish = false
+
+[lib]
+name = "s2t"
+path = "src/lib.rs"
+
+[[bin]]
+name = "s2t"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# WAV file input for the --wav CLI (speech recognition itself runs in the
+# faster-whisper worker under python/, started by src/transcriber.rs).
+hound = "3.5.1"
+
+# Audio capture
+cpal = "0.18.2"
+
+# UI (frameless translucent overlay + dialogs)
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+egui = "0.38.1"
+raw-window-handle = "0.6"
+
+# Win32 FFI (hotkeys, tray, clipboard, elevation check, registry, single instance)
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_Media",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+incremental = true
+opt-level = 3
+debug = false
+lto = false
+codegen-units = 16
+strip = "symbols"
+panic = "unwind"

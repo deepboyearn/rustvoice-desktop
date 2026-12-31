@@ -1,0 +1,17 @@
+﻿# Speech-to-text worker dependencies (Python 3.12 only).
+# From the app folder (the one containing this python\ folder):
+#   uv pip install --python .venv\Scripts\python.exe -r python\requirements.txt
+# The app starts python\worker.py with the base interpreter in .cache\python\
+# and PYTHONPATH=.venv\Lib\site-packages. Everything else (UI, hotkeys, audio
+# capture, clipboard, tray, history) is Rust.
+faster-whisper==1.2.1
+ctranslate2==4.9.5
+huggingface-hub==2.8.0
+numpy==2.6.0
+# faster-whisper 1.2.1 uses av.open(..., metadata_errors=...), removed in PyAV 19.
+av==16.1.0
+
+# GPU support for CTranslate2 (optional at runtime: the worker falls back to
+# CPU int8 silently when CUDA or this DLL is missing). Used by the Apex model.
+# cuBLAS is enough for Whisper; cuDNN/NVRTC are not required.
+nvidia-cublas-cu12==12.9.2.10

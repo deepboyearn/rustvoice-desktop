@@ -1,0 +1,25 @@
+# Local dependencies, model weights, build outputs, and scratch
+/.cache/
+/.tmp/
+/.venv/
+/models/
+/target/
+**/__pycache__/
+*.py[cod]
+
+# Local endpoints, keys, and private dictation data
+/api/API.txt
+.env
+.env.*
+*.log
+settings.json
+history.json
+*.pem
+*.key
+
+# Local planning and machine-specific build/deployment setup
+/PRD S2T.md
+/agent.md
+/cargo25.ps1
+/.cargo/config.toml
+/api/S2TVOICE_Kaggle_Setup.ipynb
