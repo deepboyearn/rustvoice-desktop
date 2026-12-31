@@ -38,46 +38,6 @@ pub fn set_model_status(text: &str) {
     }
 }
 
-/// Draw the app's own tray icon (dark pill with accent mic or pause bars), RGBA.
-pub fn tray_icon_rgba(paused: bool, size: usize) -> Vec<u8> {
-    use crate::winutil::Canvas;
-    let mut c = Canvas::new(size);
-    let s = size as f32;
-    let (r, g, b, a) = (0x11u8, 0x12u8, 0x14u8, 1.0f32);
-    c.fill_rounded_rect(s * 0.06, s * 0.16, s * 0.94, s * 0.84, s * 0.34, r, g, b, a);
-    let (cr, cg, cb) = if paused { (0x6Bu8, 0x6Bu8, 0x72u8) } else { (0x8Bu8, 0x7Cu8, 0xF6u8) };
-    let cx = s / 2.0;
-    let cy = s / 2.0;
-    if paused {
-        // Two pause bars.
-        let w = s * 0.11;
-        let h = s * 0.34;
-        c.fill_rounded_rect(cx - s * 0.16, cy - h / 2.0, cx - s * 0.16 + w, cy + h / 2.0, s * 0.03, cr, cg, cb, 1.0);
-        c.fill_rounded_rect(cx + s * 0.05, cy - h / 2.0, cx + s * 0.05 + w, cy + h / 2.0, s * 0.03, cr, cg, cb, 1.0);
-    } else {
-        // Mic capsule.
-        c.fill_rounded_rect(cx - s * 0.08, cy - s * 0.23, cx + s * 0.08, cy + s * 0.05, s * 0.08, cr, cg, cb, 1.0);
-        // Cradle arc (thin half-ring).
-        let arc_r = s * 0.155;
-        let thickness = s * 0.045;
-        for y in 0..size as i32 {
-            for x in 0..size as i32 {
-                let dx = x as f32 + 0.5 - cx;
-                let dy = y as f32 + 0.5 - (cy - s * 0.01);
-                let d = (dx * dx + dy * dy).sqrt();
-                if dy > 0.0 && (d - arc_r).abs() <= thickness / 2.0 {
-                    let alpha = 1.0 - (((d - arc_r).abs()) / (thickness / 2.0)).clamp(0.0, 1.0);
-                    c.blend(x, y, cr, cg, cb, alpha);
-                }
-            }
-        }
-        // Stand.
-        c.fill_rounded_rect(cx - s * 0.025, cy + s * 0.14, cx + s * 0.025, cy + s * 0.25, s * 0.02, cr, cg, cb, 1.0);
-        c.fill_rounded_rect(cx - s * 0.12, cy + s * 0.22, cx + s * 0.12, cy + s * 0.27, s * 0.02, cr, cg, cb, 1.0);
-    }
-    c.pixels
-}
-
 #[cfg(target_os = "windows")]
 mod win {
     use super::*;
@@ -253,9 +213,26 @@ mod win {
                     let _ = ready_tx.send(Err("could not create tray window".to_string()));
                     return;
                 }
-                let size = 64usize;
-                let icon_run = hicon_from_rgba(&tray_icon_rgba(false, size), size);
-                let icon_pause = hicon_from_rgba(&tray_icon_rgba(true, size), size);
+                let mut brand = crate::branding::app_icon();
+                let size = brand.width as usize;
+                let icon_run = hicon_from_rgba(&brand.rgba, size);
+                for pixel in brand.rgba.chunks_exact_mut(4) {
+                    let gray = ((u16::from(pixel[0]) + 2 * u16::from(pixel[1])
+                        + u16::from(pixel[2])) / 4) as u8;
+                    pixel[..3].fill(gray);
+                }
+                let icon_pause = hicon_from_rgba(&brand.rgba, size);
+                if icon_run.is_null() || icon_pause.is_null() {
+                    if !icon_run.is_null() {
+                        DestroyIcon(icon_run);
+                    }
+                    if !icon_pause.is_null() {
+                        DestroyIcon(icon_pause);
+                    }
+                    DestroyWindow(hwnd);
+                    let _ = ready_tx.send(Err("could not create RustVoice tray icons".to_string()));
+                    return;
+                }
                 let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
                 nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
                 nid.hWnd = hwnd;
@@ -263,11 +240,14 @@ mod win {
                 nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
                 nid.uCallbackMessage = TRAY_CALLBACK;
                 nid.hIcon = icon_run;
-                let tip: Vec<u16> = "S2T \u{2014} Hinglish voice typing".encode_utf16().collect();
+                let tip: Vec<u16> = crate::branding::APP_NAME.encode_utf16().collect();
                 let n = tip.len().min(127);
                 nid.szTip[..n].copy_from_slice(&tip[..n]);
 
                 if Shell_NotifyIconW(NIM_ADD, &nid) == 0 {
+                    DestroyIcon(icon_run);
+                    DestroyIcon(icon_pause);
+                    DestroyWindow(hwnd);
                     let _ = ready_tx.send(Err("Shell_NotifyIconW(NIM_ADD) failed".to_string()));
                     return;
                 }

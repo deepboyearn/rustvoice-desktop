@@ -106,7 +106,7 @@ fn run_gui() -> ExitCode {
 
     // Single instance: show a short notice instead of starting a second copy.
     let Some(_lock) = s2t::winutil::acquire_single_instance() else {
-        let title = s2t::winutil::wide("S2T");
+        let title = s2t::winutil::wide(s2t::branding::APP_NAME);
         let text = s2t::winutil::wide("S2T is already running. Check the system tray.");
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
@@ -136,7 +136,8 @@ fn run_gui() -> ExitCode {
     s2t::log::info("s2t", "Starting S2T");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("S2T")
+            .with_title(s2t::branding::APP_NAME)
+            .with_icon(s2t::branding::app_icon())
             .with_app_id("s2t")
             .with_decorations(false)
             .with_transparent(true)

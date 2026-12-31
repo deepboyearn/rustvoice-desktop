@@ -10,6 +10,7 @@
 
 pub mod app;
 pub mod audio;
+pub mod branding;
 pub mod config;
 pub mod hotkey;
 pub mod inserter;

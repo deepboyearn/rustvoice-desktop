@@ -115,8 +115,46 @@ mod win_frame {
     }
 }
 
+struct OverlayIcons {
+    microphone: egui::TextureHandle,
+    cancel: egui::TextureHandle,
+    stop: egui::TextureHandle,
+    done: egui::TextureHandle,
+}
+
+impl OverlayIcons {
+    fn load(ctx: &egui::Context) -> Self {
+        fn texture(ctx: &egui::Context, name: &str, png: &[u8]) -> egui::TextureHandle {
+            let icon = eframe::icon_data::from_png_bytes(png)
+                .expect("bundled Hugeicons asset must be a valid PNG");
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [icon.width as usize, icon.height as usize],
+                &icon.rgba,
+            );
+            ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
+        }
+
+        Self {
+            microphone: texture(ctx, "microphone", include_bytes!("../assets/icons/microphone.png")),
+            cancel: texture(ctx, "cancel", include_bytes!("../assets/icons/cancel.png")),
+            stop: texture(ctx, "stop", include_bytes!("../assets/icons/stop.png")),
+            done: texture(ctx, "done", include_bytes!("../assets/icons/done.png")),
+        }
+    }
+}
+
+fn paint_icon(painter: &egui::Painter, icon: &egui::TextureHandle, center: Pos2, size: f32, tint: Color32) {
+    painter.image(
+        icon.id(),
+        Rect::from_center_size(center, Vec2::splat(size)),
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        tint,
+    );
+}
+
 pub struct S2TApp {
     core: AppCore,
+    icons: OverlayIcons,
     hwnd: isize,
     last_geom: Option<((f32, f32), i32, i32)>,
     dialog: Dialog,
@@ -163,6 +201,7 @@ impl S2TApp {
         let now = Instant::now();
         let mut app = Self {
             core,
+            icons: OverlayIcons::load(&ctx),
             hwnd,
             last_geom: None,
             dialog: Dialog::None,
@@ -643,7 +682,7 @@ impl S2TApp {
             }
             ViewKind::Hover => {
                 let cy = pill.center().y;
-                paint_mic_icon(&painter, Pos2::new(pill.left() + 16.0, cy), 15.0, with_alpha(MUTED, alpha));
+                paint_icon(&painter, &self.icons.microphone, Pos2::new(pill.left() + 16.0, cy), 15.0, with_alpha(MUTED, alpha));
                 let text_rect = Rect::from_min_max(Pos2::new(pill.left() + 28.0, pill.top()), Pos2::new(pill.right() - 8.0, pill.bottom()));
                 painter.text(text_rect.left_center(), Align2::LEFT_CENTER, self.core.hover_text(), font, with_alpha(MUTED, alpha));
                 clicked = pill_click(ui, ui.scope_id().with("overlay-click-hover"), pill);
@@ -668,17 +707,13 @@ impl S2TApp {
                 // Cancel button (muted cross).
                 let cancel_bg = if hover_btn == Some("cancel") { 24 } else { 14 };
                 painter.circle_filled(cancel.center(), diameter / 2.0, with_alpha(Color32::from_rgba_unmultiplied(255, 255, 255, cancel_bg), alpha));
-                let cross = with_alpha(MUTED, alpha);
-                let c = cancel.center();
-                let d = 3.6;
-                painter.line_segment([Pos2::new(c.x - d, c.y - d), Pos2::new(c.x + d, c.y + d)], Stroke::new(1.6, cross));
-                painter.line_segment([Pos2::new(c.x - d, c.y + d), Pos2::new(c.x + d, c.y - d)], Stroke::new(1.6, cross));
+                paint_icon(&painter, &self.icons.cancel, cancel.center(), 15.0, with_alpha(MUTED, alpha));
 
                 // Stop button (accent circle with a small rounded square).
                 let stop_color = if hover_btn == Some("stop") { with_alpha(ACCENT, alpha) } else { with_alpha(Color32::from_rgba_unmultiplied(ACCENT.r(), ACCENT.g(), ACCENT.b(), 210), alpha) };
                 painter.circle_filled(stop.center(), diameter / 2.0, stop_color);
-                let s = stop.center();
-                painter.rect_filled(Rect::from_center_size(s, Vec2::splat(7.0)), CornerRadius::same(2), Color32::from_rgb(SURFACE.0, SURFACE.1, SURFACE.2));
+                let ink = Color32::from_rgb(SURFACE.0, SURFACE.1, SURFACE.2);
+                paint_icon(&painter, &self.icons.stop, stop.center(), 15.0, with_alpha(ink, alpha));
 
                 // Waveform between the buttons.
                 let mid_center_x = (cancel.right() + stop.left()) / 2.0;
@@ -726,10 +761,7 @@ impl S2TApp {
                 }
             }
             ViewKind::Done => {
-                let c = pill.center();
-                let stroke = Stroke::new(2.4, with_alpha(SUCCESS, alpha));
-                let pts = vec![Pos2::new(c.x - 6.5, c.y + 0.5), Pos2::new(c.x - 2.0, c.y + 5.0), Pos2::new(c.x + 7.0, c.y - 5.0)];
-                painter.add(egui::Shape::line(pts, stroke));
+                paint_icon(&painter, &self.icons.done, pill.center(), 20.0, with_alpha(SUCCESS, alpha));
             }
             ViewKind::Error => {
                 painter.text(pill.center(), Align2::CENTER_CENTER, &self.core.message, font, with_alpha(ERROR, alpha));
@@ -774,27 +806,6 @@ impl S2TApp {
     fn core_finish(&mut self, now: Instant) {
         self.core.finish_from_ui(now);
     }
-}
-
-fn paint_mic_icon(painter: &egui::Painter, center: Pos2, height: f32, color: Color32) {
-    let cap_w = height * 0.36;
-    let cap_h = height * 0.55;
-    let cap = Rect::from_min_size(Pos2::new(center.x - cap_w / 2.0, center.y - height / 2.0), Vec2::new(cap_w, cap_h));
-    painter.rect_filled(cap, CornerRadius::same((cap_w / 2.0) as u8), color);
-    // Cradle arc.
-    let arc_center = Pos2::new(center.x, center.y - height / 2.0 + height * 0.12 + height * 0.36);
-    let rx = height * 0.31;
-    let ry = height * 0.36;
-    let mut pts = Vec::new();
-    for deg in (200..=340).step_by(10) {
-        let a = (deg as f32).to_radians();
-        pts.push(Pos2::new(arc_center.x + rx * a.cos(), arc_center.y + ry * a.sin()));
-    }
-    painter.add(egui::Shape::line(pts, Stroke::new(1.4, color)));
-    // Stand.
-    let base_y = center.y + height / 2.0;
-    painter.line_segment([Pos2::new(center.x, base_y - 1.0), Pos2::new(center.x, base_y)], Stroke::new(1.4, color));
-    painter.line_segment([Pos2::new(center.x - height * 0.22, base_y), Pos2::new(center.x + height * 0.22, base_y)], Stroke::new(1.4, color));
 }
 
 /// Incomplete cloud configuration must not be saved as the active mode.
@@ -1022,7 +1033,7 @@ pub fn run_desktop(options: eframe::NativeOptions) -> eframe::Result {
         let session_context = active_ctx.clone();
         let parked_for_session = parked.clone();
         let result = eframe::run_native(
-            "S2T",
+            crate::branding::APP_NAME,
             options.clone(),
             Box::new(move |cc| {
                 *session_context.lock().unwrap_or_else(|e| e.into_inner()) = Some(cc.egui_ctx.clone());

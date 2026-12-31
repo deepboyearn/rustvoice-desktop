@@ -1,6 +1,15 @@
-# RustVoice Desktop
+<div align="center">
+  <a href="assets/rustvoice-4k.png"><img src="assets/rustvoice-icon.png" width="140" alt="RustVoice Desktop mascot and voice waveform"></a>
+  <h1>RustVoice Desktop</h1>
+  <p>Hold <strong>Right Ctrl</strong>, speak, and release to type in the active Windows app.</p>
+</div>
 
-RustVoice Desktop is a Windows dictation app for Hindi and Hinglish. Hold **Right Ctrl**, speak, and release to paste Roman-script Hinglish wherever your cursor is.
+## Supported languages
+
+| Speak | Get |
+| --- | --- |
+| Hindi or Hinglish | Hindi/Hinglish written in the English alphabet (Roman script) |
+| English | English text |
 
 - **Local by default.** Built-in recognition runs on your PC with CUDA when available and an automatic CPU fallback. You can also configure a separate Local or Cloud API endpoint.
 - **Tray-first.** A compact waveform appears while recording. The overlay and its renderer close when idle. The local speech worker starts with the first recording and releases the model after 30 seconds of idle time.
@@ -27,7 +36,7 @@ The repository contains source and setup files. Each checkout builds its EXE and
 
 ### 3. Start dictating
 
-Run `start.bat` or open `target\release\s2t.exe`. Select a text field, hold **Right Ctrl**, speak, and release. Open **S2T** in the Windows tray for Settings, History, Pause, or Quit. The EXE and local settings folder use the existing S2T names.
+Run `start.bat` or open `target\release\s2t.exe`. Select a text field, hold **Right Ctrl**, speak, and release. Open **RustVoice Desktop** in the Windows tray for Settings, History, Pause, or Quit. The EXE and local settings folder use the existing S2T names.
 
 `start_debug.bat` shows recent diagnostic lines from `%APPDATA%\S2T\s2t.log`. To check recognition with the bundled test clip:
 
