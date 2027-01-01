@@ -15,6 +15,19 @@
 - **Tray-first.** A compact waveform appears while recording. The overlay and its renderer close when idle. The local speech worker starts with the first recording and releases the model after 30 seconds of idle time.
 - **Minimal history.** History keeps the latest transcript and clears it when the next recording starts. The diagnostic log records status and timings.
 
+## Windows installer
+
+Run `RustVoiceDesktop-Setup-x64.exe` and follow the setup wizard. The app is installed for the current Windows user and can be launched from the Start menu. The installer includes the speech worker and its runtime. Supply a CTranslate2 Whisper speech model separately.
+
+In **Settings → Speech recognition → Local** with the local server URL empty:
+
+- Use **Download model** to download and select the RustVoice CTranslate2 int8 build of [Oriserve Whisper-Hindi2Hinglish-Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex). The download requires internet access and approximately 1.7 GB of free space during installation.
+- Use **Select model folder**, then **Save**, to use an existing model.
+- Use **Import model ZIP** to copy one from an archive. The ZIP may contain the model files directly or inside a folder. Include `model.bin`, `config.json`, `tokenizer.json` and the other files provided with the converted model. Imports are selected automatically and stored under `%LOCALAPPDATA%\RustVoice Desktop\Models`.
+- Use **Keep model loaded for faster dictation** to warm the model on launch and keep it ready between recordings. This uses additional memory while idle.
+
+To build the installer, run `cargo build --release --locked` after preparing the Python runtime and dependencies described below. Compile `installer/RustVoiceDesktop.iss` with Inno Setup 6.7 or later. Pass `/DPythonRuntime=<absolute CPython runtime folder>` and `/DVcRuntime=<absolute x64 Visual C++ CRT redistribution folder>`. The installer is written to `target\release\installer`.
+
 ## Quick start
 
 ### 1. Set up Windows build tools

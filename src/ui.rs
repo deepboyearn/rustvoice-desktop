@@ -160,6 +160,8 @@ pub struct S2TApp {
     dialog: Dialog,
     settings_draft: Settings,
     settings_notice: Option<String>,
+    model_import: Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
+    model_download: Option<std::sync::Arc<std::sync::atomic::AtomicU8>>,
     history_selected: usize,
     // fade animation
     fade_from: f32,
@@ -207,6 +209,8 @@ impl S2TApp {
             dialog: Dialog::None,
             settings_draft: draft,
             settings_notice: None,
+            model_import: None,
+            model_download: None,
             history_selected: 0,
             fade_from: IDLE_OPACITY,
             fade_to: IDLE_OPACITY,
@@ -374,6 +378,27 @@ impl S2TApp {
     }
 
     fn show_settings_dialog(&mut self, ctx: &egui::Context) {
+        if let Some(result) = self.model_import.as_ref().and_then(|rx| match rx.try_recv() {
+            Ok(result) => Some(result),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err("Model import stopped unexpectedly.".into())),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+        }) {
+            self.model_import = None;
+            self.model_download = None;
+            match result {
+                Ok(folder) => {
+                    let mut settings = self.core.settings.clone();
+                    settings.model_dir = Some(folder.clone());
+                    self.settings_notice = self.core.apply_settings(settings, Instant::now());
+                    self.settings_draft.model_dir = Some(folder);
+                }
+                Err(error) => self.settings_notice = Some(error),
+            }
+        }
+        let mut select_folder = false;
+        let mut import_zip = false;
+        let mut download = false;
+        let importing = self.model_import.is_some();
         let mut draft = self.settings_draft.clone();
         let mut save = false;
         let mut cancel = false;
@@ -403,7 +428,7 @@ impl S2TApp {
                 .with_resizable(false),
             |ui, _class| {
                 if ui.input(|i| i.viewport().close_requested()) {
-                    cancel = true;
+                    cancel = !importing;
                 }
                 paint_dialog_background(ui);
                 egui::Frame::NONE.inner_margin(egui::Margin::same(16)).show(ui, |ui| {
@@ -445,6 +470,32 @@ impl S2TApp {
                             .desired_width(380.0)
                             .password(true));
                     }
+                }
+                if draft.stt_mode == "local" && draft.stt_local_url.trim().is_empty() {
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new("Local Whisper model").strong());
+                    ui.label(draft.model_dir.as_ref().map_or_else(
+                        || self.core.model_status.clone(),
+                        |path| path.display().to_string(),
+                    ));
+                    download = ui.add_enabled(!importing, egui::Button::new("Download model (819 MB)")).clicked();
+                    ui.horizontal(|ui| {
+                        select_folder = ui.add_enabled(!importing, egui::Button::new("Select model folder")).clicked();
+                        import_zip = ui.add_enabled(!importing, egui::Button::new("Import model ZIP")).clicked();
+                    });
+                    if let Some(progress) = &self.model_download {
+                        let percent = progress.load(std::sync::atomic::Ordering::Relaxed);
+                        let status = if percent == 100 {
+                            "Verifying and importing model…".to_owned()
+                        } else {
+                            format!("Downloading model… {percent}%")
+                        };
+                        ui.add(egui::ProgressBar::new(f32::from(percent) / 100.0).text(status));
+                    } else if importing {
+                        ui.label("Importing model ZIP…");
+                    }
+                    ui.checkbox(&mut draft.keep_model_loaded, "Keep model loaded for faster dictation");
+                    ui.label(egui::RichText::new("Uses more RAM and GPU memory while idle.").color(MUTED).size(12.0));
                 }
                 ui.add_space(10.0);
                 ui.separator();
@@ -519,16 +570,68 @@ impl S2TApp {
                 }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(validation.is_none(), egui::Button::new("Save")).clicked() {
+                    if ui.add_enabled(!importing && validation.is_none(), egui::Button::new("Save")).clicked() {
                         save = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.add_enabled(!importing, egui::Button::new("Cancel")).clicked() {
                         cancel = true;
                     }
                 });
                 });
             },
         );
+
+        if download {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let progress = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
+            let reported = progress.clone();
+            let repaint = ctx.clone();
+            self.settings_notice = None;
+            match std::thread::Builder::new().name("model-download".into()).spawn(move || {
+                let result = crate::model_files::download_model(|percent| {
+                    reported.store(percent, std::sync::atomic::Ordering::Relaxed);
+                    repaint.request_repaint();
+                }).map_err(|error| error.to_string());
+                let _ = tx.send(result);
+                repaint.request_repaint();
+            }) {
+                Ok(_) => {
+                    self.model_download = Some(progress);
+                    self.model_import = Some(rx);
+                }
+                Err(error) => self.settings_notice = Some(error.to_string()),
+            }
+        }
+
+        #[cfg(windows)]
+        {
+            if select_folder {
+                if let Some(folder) = rfd::FileDialog::new().set_title("Select a Whisper model folder").pick_folder() {
+                    match crate::model_files::validate_model(&folder) {
+                        Ok(()) => {
+                            draft.model_dir = Some(folder);
+                            self.settings_notice = None;
+                        }
+                        Err(error) => self.settings_notice = Some(error),
+                    }
+                }
+            }
+            if import_zip {
+                if let Some(zip) = rfd::FileDialog::new().add_filter("Model ZIP", &["zip"]).pick_file() {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let repaint = ctx.clone();
+                    self.settings_notice = None;
+                    match std::thread::Builder::new().name("model-import".into()).spawn(move || {
+                        let result = crate::model_files::import_model(&zip).map_err(|error| error.to_string());
+                        let _ = tx.send(result);
+                        repaint.request_repaint();
+                    }) {
+                        Ok(_) => self.model_import = Some(rx),
+                        Err(error) => self.settings_notice = Some(error.to_string()),
+                    }
+                }
+            }
+        }
 
         // Preserve edits even when saving fails, so the user can fix a field
         // without re-entering the URL or token.
@@ -1006,13 +1109,15 @@ pub fn run_desktop(options: eframe::NativeOptions) -> eframe::Result {
     };
     let mut core = AppCore::new(notifier);
     core.hidden = !core.settings.always_show_overlay;
+    let mut open_model_setup = core.needs_local_model();
 
     loop {
         // Drain before ticking. Any event arriving after this point can still
         // deliver a wake, even during the handoff from eframe to this loop.
         let _ = wake_rx.try_recv();
         let now = Instant::now();
-        let actions = core.tick(now);
+        let mut actions = core.tick(now);
+        actions.open_settings |= std::mem::take(&mut open_model_setup);
         if actions.quit {
             core.shutdown();
             return Ok(());

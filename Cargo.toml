@@ -52,6 +52,8 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+tempfile = "3.27.0"
 
 [build-dependencies]
 embed-resource = "3.0.12"
@@ -64,3 +66,6 @@ lto = false
 codegen-units = 16
 strip = "symbols"
 panic = "unwind"
+
+[target."cfg(windows)".dependencies]
+rfd = { version = "0.18.0", default-features = false }

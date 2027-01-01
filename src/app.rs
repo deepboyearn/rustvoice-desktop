@@ -106,6 +106,8 @@ impl SttBackend {
 
 fn stt_settings_changed(old: &Settings, new: &Settings) -> bool {
     old.stt_mode != new.stt_mode
+        || old.model_dir != new.model_dir
+        || old.keep_model_loaded != new.keep_model_loaded
         || old.stt_local_url != new.stt_local_url
         || old.stt_api_url != new.stt_api_url
         || old.stt_api_token != new.stt_api_token
@@ -349,7 +351,15 @@ impl AppCore {
         }
         match backend {
             SttBackend::BuiltIn => {
-                self.set_backend_status(false, "Local model on standby");
+                if !self.model_dir.join("model.bin").is_file() {
+                    self.set_backend_status(false, "Choose a local model in Settings");
+                } else if self.settings.keep_model_loaded {
+                    if let Err(error) = self.warm_local_model(now) {
+                        self.set_backend_status(false, &error);
+                    }
+                } else {
+                    self.set_backend_status(false, "Local model on standby");
+                }
             }
             SttBackend::Http { cloud, .. } => {
                 // Do not instantiate the built-in Python worker for either API
@@ -360,6 +370,11 @@ impl AppCore {
                 );
             }
         }
+    }
+
+    pub fn needs_local_model(&self) -> bool {
+        matches!(SttBackend::selected(&self.settings), SttBackend::BuiltIn)
+            && !self.model_dir.join("model.bin").is_file()
     }
 
     fn warm_local_model(&mut self, now: Instant) -> Result<(), String> {
@@ -380,7 +395,8 @@ impl AppCore {
     }
 
     fn model_idle_deadline(&self) -> Option<Instant> {
-        (self.state == State::Idle
+        (!self.settings.keep_model_loaded
+            && self.state == State::Idle
             && (self.model_ready || self.model_load_started.is_some())
             && matches!(SttBackend::selected(&self.settings), SttBackend::BuiltIn))
         .then(|| self.state_since + MODEL_IDLE_TIMEOUT)
@@ -564,6 +580,10 @@ impl AppCore {
         if !local && !self.model_ready {
             let status = self.model_status.clone();
             self.show_error(&status, now);
+            return;
+        }
+        if local && !self.model_dir.join("model.bin").is_file() {
+            self.show_error("Choose a local model in Settings", now);
             return;
         }
         self.recorder.device_name = self.settings.microphone.clone();
@@ -811,6 +831,13 @@ impl AppCore {
             return Some(e);
         }
         let previous = self.settings.clone();
+        if updated.model_dir != previous.model_dir {
+            if let Some(folder) = &updated.model_dir {
+                if let Err(error) = crate::model_files::validate_model(folder) {
+                    return Some(error);
+                }
+            }
+        }
         let backend_changed = stt_settings_changed(&previous, &updated);
         let mut failure = None;
         if updated.launch_at_startup != previous.launch_at_startup {
@@ -832,6 +859,7 @@ impl AppCore {
             return Some("Could not save settings to %APPDATA%\\S2T.".to_string());
         }
         self.settings = saved;
+        self.model_dir = crate::transcriber::default_model_dir();
         self.recorder.device_name = self.settings.microphone.clone();
         if self.state == State::Listening {
             self.abort_recording(now);
@@ -896,13 +924,13 @@ impl AppCore {
                         self.submit_speech(speech, now);
                     }
                 }
-                Err(_) => {
+                Err(error) => {
                     self.pending_speech = None;
                     if self.state == State::Listening {
                         self.abort_recording(now);
                     }
-                    self.set_backend_status(false, "Speech model missing \u{2014} run setup");
-                    self.show_error("Speech model missing \u{2014} run setup", now);
+                    self.set_backend_status(false, "Could not load local model");
+                    self.show_error(&error, now);
                 }
             }
         }

@@ -86,6 +86,10 @@ pub struct Settings {
     pub stt_mode: String,
     /// Empty uses the built-in local worker.
     pub stt_local_url: String,
+    #[serde(default)]
+    pub model_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub keep_model_loaded: bool,
     pub stt_api_url: String,
     pub stt_api_token: String,
 }
@@ -120,6 +124,8 @@ impl Default for Settings {
             always_show_overlay: false,
             stt_mode: "local".to_owned(),
             stt_local_url: String::new(),
+            model_dir: None,
+            keep_model_loaded: false,
             stt_api_url: String::new(),
             stt_api_token: String::new(),
         }
@@ -174,6 +180,8 @@ impl Settings {
                     .unwrap_or(&defaults.stt_mode),
             )
             .to_owned(),
+            model_dir: obj.get("model_dir").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(PathBuf::from),
+            keep_model_loaded: obj.get("keep_model_loaded").and_then(|v| v.as_bool()).unwrap_or(false),
             stt_local_url: obj
                 .get("stt_local_url")
                 .and_then(|v| v.as_str())
@@ -382,6 +390,8 @@ mod tests {
             stt_local_url: "http://127.0.0.1:8000".to_owned(),
             stt_api_url: "https://example.invalid".to_owned(),
             stt_api_token: "synthetic-test-token".to_owned(),
+            model_dir: Some(PathBuf::from("test-model")),
+            keep_model_loaded: true,
         };
         s.save(Some(&dir)).unwrap();
         assert!(dir.join("settings.json").is_file());

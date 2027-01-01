@@ -11,6 +11,7 @@
 pub mod app;
 pub mod audio;
 pub mod branding;
+pub mod model_files;
 pub mod config;
 pub mod hotkey;
 pub mod inserter;

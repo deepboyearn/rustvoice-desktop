@@ -58,6 +58,9 @@ pub fn project_root() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Ok(exe) = exe.canonicalize() {
             let exe = plain_path(&exe);
+            if let Some(root) = exe.parent().filter(|p| p.join("python/worker.py").is_file()) {
+                return root.to_path_buf();
+            }
             // <root>/target/release/RustVoiceDesktop.exe -> three levels up.
             if let Some(root) = exe
                 .parent()
@@ -85,6 +88,10 @@ pub fn default_model_dir() -> PathBuf {
             return plain_path(Path::new(&dir));
         }
     }
+    crate::config::Settings::load(None).model_dir.unwrap_or_else(bundled_model_dir)
+}
+
+pub fn bundled_model_dir() -> PathBuf {
     project_root().join("models").join("apex-ct2")
 }
 
@@ -121,7 +128,7 @@ pub fn python_setup(root: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
     None
 }
 
-fn python_exe() -> PathBuf {
+pub(crate) fn python_exe() -> PathBuf {
     if let Ok(p) = std::env::var("S2T_PYTHON") {
         if !p.is_empty() {
             return PathBuf::from(p);
@@ -270,7 +277,8 @@ impl SpeechTranscriber {
             return Err(format!("Worker script missing at {}", script.display()));
         }
         let mut cmd = Command::new(&python);
-        cmd.arg("-u")
+        cmd.arg("-B")
+            .arg("-u")
             .arg(&script)
             .arg("--model-dir")
             .arg(model_dir)
@@ -281,13 +289,9 @@ impl SpeechTranscriber {
         // project's site-packages folder (keeps the folder relocatable).
         if std::env::var("S2T_PYTHON").map(|v| v.is_empty()).unwrap_or(true) {
             if let Some((_, Some(site))) = python_setup(&project_root()) {
-                let existing = std::env::var("PYTHONPATH").unwrap_or_default();
-                let joined = if existing.is_empty() {
-                    site.display().to_string()
-                } else {
-                    format!("{};{}", site.display(), existing)
-                };
-                cmd.env("PYTHONPATH", joined);
+                cmd.env("PYTHONPATH", site)
+                    .env_remove("PYTHONHOME")
+                    .env("PYTHONNOUSERSITE", "1");
             }
         }
         #[cfg(target_os = "windows")]
