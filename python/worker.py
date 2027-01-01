@@ -89,7 +89,7 @@ def split_audio(audio: np.ndarray, sample_rate: int = SAMPLE_RATE) -> list[np.nd
 def enable_bundled_cuda_libs() -> None:
     """CTranslate2 loads cuBLAS at runtime; put the pip-installed NVIDIA DLL
     (nvidia-cublas-cu12) on the search path first."""
-    root = Path(__file__).resolve().parent.parent
+    root = Path(os.environ.get("S2T_RUNTIME_ROOT") or Path(__file__).resolve().parent.parent)
     nvidia = root / ".venv" / "Lib" / "site-packages" / "nvidia"
     if not nvidia.is_dir():
         return

@@ -1,6 +1,7 @@
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -28,60 +29,199 @@ pub fn import_model(zip_path: &Path) -> anyhow::Result<PathBuf> {
 }
 
 fn models_dir() -> anyhow::Result<PathBuf> {
+    Ok(user_dir()?.join("Models"))
+}
+
+fn user_dir() -> anyhow::Result<PathBuf> {
     Ok(std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .ok_or_else(|| anyhow::anyhow!("Windows user data folder is unavailable."))?
-        .join("RustVoice Desktop")
-        .join("Models"))
+        .join("RustVoice Desktop"))
 }
 
-pub fn download_model(mut progress: impl FnMut(u8)) -> anyhow::Result<PathBuf> {
-    let url = option_env!("RUSTVOICE_MODEL_URL").unwrap_or(concat!(
-        "https://github.com/deepboyearn/rustvoice-desktop/releases/download/",
-        "apex-ct2-v1/RustVoiceDesktop-Apex-CT2.zip"
-    ));
+pub(crate) fn runtime_dir() -> Option<PathBuf> {
+    user_dir().ok().map(|dir| dir.join("Runtime-v1"))
+}
+
+const RELEASE: &str =
+    "https://github.com/deepboyearn/rustvoice-desktop/releases/download/setup-v0.1.1";
+const MODEL_FILE: &str = "RustVoiceDesktop-Apex-CT2.zip";
+const MODEL_SIZE: u64 = 819_113_599;
+const MODEL_HASH: &str = "6b8df97c55bcba913f304fd1a366263808dc7a766094a1a6054d0e548e3f19e4";
+const RUNTIME_FILE: &str = "RustVoiceDesktop-Runtime-x64.zip";
+const RUNTIME_METADATA: &str = include_str!("../installer/runtime-asset.txt");
+
+fn runtime_asset() -> (u64, &'static str) {
+    let (size, hash) = RUNTIME_METADATA
+        .trim()
+        .split_once(' ')
+        .expect("runtime asset metadata");
+    (size.parse().expect("runtime archive size"), hash)
+}
+
+pub fn download_size_mb(download_model: bool) -> u64 {
+    let runtime = if crate::transcriber::worker_runtime_available() {
+        0
+    } else {
+        runtime_asset().0
+    };
+    let model = if download_model { MODEL_SIZE } else { 0 };
+    (runtime + model).div_ceil(1_000_000)
+}
+
+fn verified_archive(path: &Path, size: u64, hash: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        fs::metadata(path)?.len() == size,
+        "The downloaded package has an unexpected size."
+    );
+    let mut reader = File::open(path)?;
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0; 1024 * 1024];
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+    }
+    let observed = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    anyhow::ensure!(
+        observed.eq_ignore_ascii_case(hash),
+        "The downloaded package did not pass checksum verification."
+    );
+    Ok(())
+}
+
+fn download_archive(
+    url: &str,
+    path: &Path,
+    size: u64,
+    progress: &mut impl FnMut(u64),
+) -> anyhow::Result<()> {
+    let curl = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join("System32")
+        .join("curl.exe");
+    let mut command = Command::new(curl);
+    command
+        .args([
+            "-q",
+            "--fail",
+            "--location",
+            "--silent",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            "7200",
+            "--max-filesize",
+            &size.to_string(),
+            "--output",
+        ])
+        .arg(path)
+        .arg("--")
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| anyhow::anyhow!("Could not start Windows curl: {error}"))?;
+    loop {
+        progress(fs::metadata(path).map_or(0, |file| file.len()));
+        if let Some(status) = child.try_wait()? {
+            anyhow::ensure!(status.success(), "Download failed. If the GitHub release is private, sign in to GitHub in your browser and use the release assets.");
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+pub fn install_runtime(archive: &Path) -> anyhow::Result<()> {
+    if crate::transcriber::worker_runtime_available() {
+        return Ok(());
+    }
+    let (size, hash) = runtime_asset();
+    verified_archive(archive, size, hash)?;
+    let root = user_dir()?;
+    fs::create_dir_all(&root)?;
+    let destination = runtime_dir().expect("user data folder");
+    let staging = tempfile::Builder::new()
+        .prefix("runtime-")
+        .tempdir_in(&root)?;
+    zip::ZipArchive::new(File::open(archive)?)?.extract(staging.path())?;
+    anyhow::ensure!(
+        crate::transcriber::python_setup(staging.path()).is_some(),
+        "The runtime archive does not contain Python."
+    );
+    fs::rename(staging.path(), &destination)?;
+    Ok(())
+}
+
+pub fn download_model(
+    existing_model: Option<PathBuf>,
+    mut progress: impl FnMut(u8),
+) -> anyhow::Result<PathBuf> {
     let models = models_dir()?;
     fs::create_dir_all(&models)?;
     let staging = tempfile::Builder::new()
         .prefix("download-")
         .tempdir_in(&models)?;
-    let zip = staging.path().join("model.zip");
-    let mut command = Command::new(crate::transcriber::python_exe());
-    command
-        .args([
-            "-I",
-            "-B",
-            "-c",
-            include_str!("../python/download_model.py"),
-            url,
-        ])
-        .arg(&zip)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = command.spawn()?;
-    let output = child.stdout.take().expect("piped stdout");
-    let mut error = None;
-    for line in BufReader::new(output).lines().map_while(Result::ok) {
-        if let Ok(percent) = line.parse::<u8>() {
-            progress(percent);
+    let (runtime_size, _) = runtime_asset();
+    let runtime_bytes = if crate::transcriber::worker_runtime_available() {
+        0
+    } else {
+        runtime_size
+    };
+    let model_bytes = if existing_model.is_some() {
+        0
+    } else {
+        MODEL_SIZE
+    };
+    let total = runtime_bytes + model_bytes;
+    let mut report = |completed: u64| {
+        progress(if total == 0 {
+            100
         } else {
-            error = Some(line);
-        }
+            (completed.min(total) * 100 / total) as u8
+        });
+    };
+    if runtime_bytes > 0 {
+        let archive = staging.path().join(RUNTIME_FILE);
+        download_archive(
+            &format!("{RELEASE}/{RUNTIME_FILE}"),
+            &archive,
+            runtime_size,
+            &mut report,
+        )?;
+        install_runtime(&archive)?;
     }
-    let status = child.wait()?;
-    anyhow::ensure!(
-        status.success(),
-        "{}",
-        error
-            .as_deref()
-            .unwrap_or("The model download did not complete.")
-    );
-    import_into(&zip, &models)
+    if let Some(model) = existing_model {
+        report(total);
+        return Ok(model);
+    }
+    let url = option_env!("RUSTVOICE_MODEL_URL")
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{RELEASE}/{MODEL_FILE}"));
+    let archive = staging.path().join(MODEL_FILE);
+    download_archive(&url, &archive, MODEL_SIZE, &mut |bytes| {
+        report(runtime_bytes + bytes)
+    })?;
+    verified_archive(&archive, MODEL_SIZE, MODEL_HASH)?;
+    import_into(&archive, &models)
 }
 
 fn import_into(zip_path: &Path, models: &Path) -> anyhow::Result<PathBuf> {

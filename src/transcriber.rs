@@ -128,13 +128,21 @@ pub fn python_setup(root: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
     None
 }
 
-pub(crate) fn python_exe() -> PathBuf {
+fn worker_runtime() -> Option<(PathBuf, Option<PathBuf>)> {
+    python_setup(&project_root()).or_else(|| crate::model_files::runtime_dir().and_then(|root| python_setup(&root)))
+}
+
+pub(crate) fn worker_runtime_available() -> bool {
+    python_exe().is_file()
+}
+
+fn python_exe() -> PathBuf {
     if let Ok(p) = std::env::var("S2T_PYTHON") {
         if !p.is_empty() {
             return PathBuf::from(p);
         }
     }
-    python_setup(&project_root())
+    worker_runtime()
         .map(|(exe, _)| exe)
         .unwrap_or_else(|| project_root().join(".venv").join("Scripts").join("python.exe"))
 }
@@ -288,7 +296,10 @@ impl SpeechTranscriber {
         // When using the base interpreter, the worker packages come from the
         // project's site-packages folder (keeps the folder relocatable).
         if std::env::var("S2T_PYTHON").map(|v| v.is_empty()).unwrap_or(true) {
-            if let Some((_, Some(site))) = python_setup(&project_root()) {
+            if let Some((_, Some(site))) = worker_runtime() {
+                if let Some(root) = site.ancestors().nth(3) {
+                    cmd.env("S2T_RUNTIME_ROOT", root);
+                }
                 cmd.env("PYTHONPATH", site)
                     .env_remove("PYTHONHOME")
                     .env("PYTHONNOUSERSITE", "1");

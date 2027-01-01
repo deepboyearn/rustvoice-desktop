@@ -160,7 +160,7 @@ pub struct S2TApp {
     dialog: Dialog,
     settings_draft: Settings,
     settings_notice: Option<String>,
-    model_import: Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
+    model_import: Option<std::sync::mpsc::Receiver<Result<Option<std::path::PathBuf>, String>>>,
     model_download: Option<std::sync::Arc<std::sync::atomic::AtomicU8>>,
     history_selected: usize,
     // fade animation
@@ -386,11 +386,16 @@ impl S2TApp {
             self.model_import = None;
             self.model_download = None;
             match result {
-                Ok(folder) => {
+                Ok(Some(folder)) => {
                     let mut settings = self.core.settings.clone();
                     settings.model_dir = Some(folder.clone());
                     self.settings_notice = self.core.apply_settings(settings, Instant::now());
                     self.settings_draft.model_dir = Some(folder);
+                    self.core.refresh_runtime(Instant::now());
+                }
+                Ok(None) => {
+                    self.settings_notice = None;
+                    self.core.refresh_runtime(Instant::now());
                 }
                 Err(error) => self.settings_notice = Some(error),
             }
@@ -398,6 +403,11 @@ impl S2TApp {
         let mut select_folder = false;
         let mut import_zip = false;
         let mut download = false;
+        let mut import_runtime = false;
+        let runtime_missing = !crate::transcriber::worker_runtime_available();
+        let model_folder = self.settings_draft.model_dir.clone().unwrap_or_else(crate::transcriber::default_model_dir);
+        let has_model = crate::model_files::validate_model(&model_folder).is_ok();
+        let download_mb = crate::model_files::download_size_mb(!has_model);
         let importing = self.model_import.is_some();
         let mut draft = self.settings_draft.clone();
         let mut save = false;
@@ -478,7 +488,16 @@ impl S2TApp {
                         || self.core.model_status.clone(),
                         |path| path.display().to_string(),
                     ));
-                    download = ui.add_enabled(!importing, egui::Button::new("Download model (819 MB)")).clicked();
+                    if download_mb > 0 {
+                        download = ui.add_enabled(
+                            !importing,
+                            egui::Button::new(format!("Download speech files ({download_mb} MB)")),
+                        ).clicked();
+                        if runtime_missing {
+                            import_runtime = ui.add_enabled(!importing, egui::Button::new("Import runtime ZIP")).clicked();
+                        }
+                        ui.hyperlink_to("Get files on GitHub", "https://github.com/deepboyearn/rustvoice-desktop/releases/tag/setup-v0.1.1");
+                    }
                     ui.horizontal(|ui| {
                         select_folder = ui.add_enabled(!importing, egui::Button::new("Select model folder")).clicked();
                         import_zip = ui.add_enabled(!importing, egui::Button::new("Import model ZIP")).clicked();
@@ -588,10 +607,14 @@ impl S2TApp {
             let repaint = ctx.clone();
             self.settings_notice = None;
             match std::thread::Builder::new().name("model-download".into()).spawn(move || {
-                let result = crate::model_files::download_model(|percent| {
-                    reported.store(percent, std::sync::atomic::Ordering::Relaxed);
-                    repaint.request_repaint();
-                }).map_err(|error| error.to_string());
+                let mut last = None;
+                let result = crate::model_files::download_model(has_model.then_some(model_folder), |percent| {
+                    if last != Some(percent) {
+                        last = Some(percent);
+                        reported.store(percent, std::sync::atomic::Ordering::Relaxed);
+                        repaint.request_repaint();
+                    }
+                }).map(Some).map_err(|error| error.to_string());
                 let _ = tx.send(result);
                 repaint.request_repaint();
             }) {
@@ -616,13 +639,17 @@ impl S2TApp {
                     }
                 }
             }
-            if import_zip {
-                if let Some(zip) = rfd::FileDialog::new().add_filter("Model ZIP", &["zip"]).pick_file() {
+            if import_zip || import_runtime {
+                if let Some(zip) = rfd::FileDialog::new().add_filter("Speech package ZIP", &["zip"]).pick_file() {
                     let (tx, rx) = std::sync::mpsc::channel();
                     let repaint = ctx.clone();
                     self.settings_notice = None;
                     match std::thread::Builder::new().name("model-import".into()).spawn(move || {
-                        let result = crate::model_files::import_model(&zip).map_err(|error| error.to_string());
+                        let result = if import_runtime {
+                            crate::model_files::install_runtime(&zip).map(|()| None)
+                        } else {
+                            crate::model_files::import_model(&zip).map(Some)
+                        }.map_err(|error| error.to_string());
                         let _ = tx.send(result);
                         repaint.request_repaint();
                     }) {

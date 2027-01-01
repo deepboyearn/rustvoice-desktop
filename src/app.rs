@@ -351,7 +351,9 @@ impl AppCore {
         }
         match backend {
             SttBackend::BuiltIn => {
-                if !self.model_dir.join("model.bin").is_file() {
+                if !crate::transcriber::worker_runtime_available() {
+                    self.set_backend_status(false, "Set up the speech runtime in Settings");
+                } else if !self.model_dir.join("model.bin").is_file() {
                     self.set_backend_status(false, "Choose a local model in Settings");
                 } else if self.settings.keep_model_loaded {
                     if let Err(error) = self.warm_local_model(now) {
@@ -372,9 +374,15 @@ impl AppCore {
         }
     }
 
+    pub fn refresh_runtime(&mut self, now: Instant) {
+        if self.model_load_started.is_none() && !self.model_ready {
+            self.configure_backend(now);
+        }
+    }
+
     pub fn needs_local_model(&self) -> bool {
         matches!(SttBackend::selected(&self.settings), SttBackend::BuiltIn)
-            && !self.model_dir.join("model.bin").is_file()
+            && (!self.model_dir.join("model.bin").is_file() || !crate::transcriber::worker_runtime_available())
     }
 
     fn warm_local_model(&mut self, now: Instant) -> Result<(), String> {
@@ -580,6 +588,10 @@ impl AppCore {
         if !local && !self.model_ready {
             let status = self.model_status.clone();
             self.show_error(&status, now);
+            return;
+        }
+        if local && !crate::transcriber::worker_runtime_available() {
+            self.show_error("Set up the speech runtime in Settings", now);
             return;
         }
         if local && !self.model_dir.join("model.bin").is_file() {
